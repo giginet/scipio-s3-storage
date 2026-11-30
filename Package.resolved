@@ -1,5 +1,5 @@
 {
-  "originHash" : "079c047a4648558d5b38630229d357bb6debd8e4af113afd3c6e0936b6b4c256",
+  "originHash" : "face757080510c52688db7123c702a068dc80023224a82342340e1cb0daad787",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -42,7 +42,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/giginet/Scipio.git",
       "state" : {
-        "revision" : "b99ce7ace5cbf2db43b53e9732449e2bb76f961c"
+        "revision" : "ebb0a263ea73abcbe64d10361cb7d71b47be7df1"
       }
     },
     {

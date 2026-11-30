@@ -19,7 +19,7 @@ let package = Package(
         .package(url: "https://github.com/soto-project/soto-core.git",
                  from: "7.3.2"),
         .package(url: "https://github.com/giginet/Scipio.git",
-                 revision: "b99ce7ace5cbf2db43b53e9732449e2bb76f961c"),
+                 revision: "ebb0a263ea73abcbe64d10361cb7d71b47be7df1"),
     ],
     targets: [
         .target(
