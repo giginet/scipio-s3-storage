@@ -5,12 +5,6 @@ import ScipioKit
 import Testing
 
 struct S3ArtifactCacheTests {
-    private struct TestCacheKey: CacheKey {
-        let targetName: String
-        let revision: String
-        var artifactKind: ArtifactKind?
-    }
-
     @Test func `macro and framework round trips use separate keys`() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
@@ -129,17 +123,22 @@ struct S3ArtifactCacheTests {
         #expect(keys == [objectKey])
     }
 
-    @Test func `scipio restores framework and macro from storage`() async throws {
+    @Test func `scipio restores and repairs artifacts with separate storage instances`() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? manager.removeItem(at: root) }
         let package = try makeMacroPackage(at: root)
         let output = root.appending(path: "XCFrameworks")
-        let client = MemoryObjectStorage()
+        let client = MemoryObjectStorage(rejectsEmptyObjects: true)
+        let publicClient = ReadOnlyObjectStorage(storage: client)
+        let publicStorage = S3Storage(storageClient: publicClient, storagePrefix: "cache")
         let storage = S3Storage(storageClient: client, storagePrefix: "cache")
         let runner = Runner(mode: .prepareDependencies, options: .init(
             baseBuildOptions: .init(buildConfiguration: .debug, platforms: .specific([.iOS]), frameworkType: .static),
-            frameworkCachePolicies: [.init(storage: storage, actors: [.consumer, .producer])],
+            frameworkCachePolicies: [
+                .init(storage: publicStorage, actors: [.consumer]),
+                .init(storage: storage, actors: [.consumer, .producer])
+            ],
             resolvedPackagesCachePolicies: [],
             requireMacroArtifactStorage: true
         ))
@@ -172,6 +171,46 @@ struct S3ArtifactCacheTests {
         #expect(manager.isExecutableFile(atPath: executable.path))
         #expect(try Data(contentsOf: executable) == original)
         #expect(manager.fileExists(atPath: macroVersion.path))
+
+        try await verifyMacroRepair(runner: runner, package: package, output: output, client: client)
+    }
+
+    private func verifyMacroRepair(
+        runner: Runner, package: URL, output: URL, client: MemoryObjectStorage
+    ) async throws {
+        let manager = FileManager.default
+        let root = output.deletingLastPathComponent()
+        let macroDirectory = package.appending(components: ".build", "scipio", "MacroPlugins", "FixturePlugin")
+        let executable = macroDirectory.appending(path: "FixturePlugin")
+        let macroVersion = package.appending(components: ".build", "scipio", "MacroPlugins", ".FixturePlugin.version")
+        let original = try Data(contentsOf: executable)
+        let objectKeys = await client.keys()
+        let publicClient = ReadOnlyObjectStorage(storage: client)
+        let macroObjectKey = try #require(objectKeys.first { $0.hasPrefix("cache/FixturePlugin/") })
+        let cacheKey = try MacroVersionFileDecoder().decode(versionFile: macroVersion)
+        let invalidArtifact = root.appending(path: "invalid-artifact")
+        try manager.createDirectory(at: invalidArtifact, withIntermediateDirectories: true)
+        try Data("invalid manifest".utf8).write(to: invalidArtifact.appending(path: "artifact.json"))
+        let invalidArchives = [try Compressor().compress(invalidArtifact), Data(), Data("corrupt archive".utf8)]
+
+        for archive in invalidArchives {
+            try await client.putObject(archive, at: macroObjectKey)
+            try manager.removeItem(at: macroDirectory)
+            try manager.removeItem(at: macroVersion)
+
+            try await runner.run(packageDirectory: package, frameworkOutputDir: .custom(output))
+
+            let repairedArchive = try await client.fetchObject(at: macroObjectKey)
+            #expect(repairedArchive != archive)
+            #expect(try Data(contentsOf: executable) == original)
+            #expect(manager.isExecutableFile(atPath: executable.path))
+            #expect(manager.fileExists(atPath: macroVersion.path))
+
+            let newConsumer = S3Storage(storageClient: publicClient, storagePrefix: "cache")
+            let restored = root.appending(path: UUID().uuidString)
+            try await newConsumer.fetchArtifact(for: cacheKey, kind: .macroPlugin, to: restored)
+            #expect(try Data(contentsOf: restored.appending(path: "FixturePlugin")) == original)
+        }
     }
 
     private func makeMacroPackage(at root: URL) throws -> URL {
@@ -241,6 +280,12 @@ struct S3ArtifactCacheTests {
     }
 }
 
+private struct TestCacheKey: CacheKey {
+    let targetName: String
+    let revision: String
+    var artifactKind: ArtifactKind?
+}
+
 private actor MemoryObjectStorage: ObjectStorageClient {
     enum Error: Swift.Error {
         case missingObject
@@ -277,5 +322,21 @@ private actor MemoryObjectStorage: ObjectStorageClient {
 
     func fetched() -> [String] {
         fetchedKeys
+    }
+}
+
+private struct ReadOnlyObjectStorage: ObjectStorageClient {
+    let storage: MemoryObjectStorage
+
+    func putObject(_ data: Data, at key: String) async throws {
+        throw PublicURLObjectStorageClient.Error.putObjectIsNotSupported
+    }
+
+    func isExistObject(at key: String) async throws -> Bool {
+        try await storage.isExistObject(at: key)
+    }
+
+    func fetchObject(at key: String) async throws -> Data {
+        try await storage.fetchObject(at: key)
     }
 }
