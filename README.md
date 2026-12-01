@@ -8,7 +8,7 @@
 
 Invalid artifacts are marked as unavailable by the storage instance without deleting the remote object. A producer can replace the object with a rebuilt artifact; other consumers may continue to encounter the invalid object until it is replaced. Public URL consumers remain read-only.
 
-This prototype depends on a fixed revision of [Scipio's macro support PR](https://github.com/giginet/Scipio/pull/288). Replace the revision with a released Scipio version before publishing a versioned release of this package.
+Swift macro artifact caching requires [Scipio 0.35.0](https://github.com/giginet/Scipio/releases/tag/0.35.0) or later.
 
 ## Usage
 
