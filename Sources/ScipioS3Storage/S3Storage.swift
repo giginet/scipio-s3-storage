@@ -77,7 +77,7 @@ public actor S3Storage: FrameworkCacheStorage {
         self.storagePrefix = storagePrefix
     }
 
-    init(storageClient: any ObjectStorageClient, storagePrefix: String? = nil) {
+    init(storageClient: some ObjectStorageClient, storagePrefix: String? = nil) {
         self.storageClient = storageClient
         self.storagePrefix = storagePrefix
     }
