@@ -109,15 +109,16 @@ struct S3ArtifactCacheTests {
         #expect(try Data(contentsOf: destination.appending(path: "plugin")) == Data("valid".utf8))
     }
 
-    @Test func `unreadable archive is marked invalid`() async throws {
+    @Test(arguments: [Data(), Data("corrupt archive".utf8)], [false, true])
+    func `unreadable archive is marked invalid`(archive: Data, rejectsEmptyObjects: Bool) async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? manager.removeItem(at: root) }
-        let client = MemoryObjectStorage()
+        let client = MemoryObjectStorage(rejectsEmptyObjects: rejectsEmptyObjects)
         let storage = S3Storage(storageClient: client)
         let key = TestCacheKey(targetName: "ExamplePlugin", revision: "one")
         let objectKey = try "ExamplePlugin/\(key.calculateChecksum()).aar"
-        try await client.putObject(Data("corrupt archive".utf8), at: objectKey)
+        try await client.putObject(archive, at: objectKey)
 
         await #expect(throws: (any Error).self) {
             try await storage.fetchArtifact(for: key, kind: .macroPlugin, to: root)
@@ -247,6 +248,11 @@ private actor MemoryObjectStorage: ObjectStorageClient {
 
     private var objects: [String: Data] = [:]
     private var fetchedKeys: [String] = []
+    private let rejectsEmptyObjects: Bool
+
+    init(rejectsEmptyObjects: Bool = false) {
+        self.rejectsEmptyObjects = rejectsEmptyObjects
+    }
 
     func putObject(_ data: Data, at key: String) async throws {
         objects[key] = data
@@ -259,6 +265,9 @@ private actor MemoryObjectStorage: ObjectStorageClient {
     func fetchObject(at key: String) async throws -> Data {
         guard let data = objects[key] else { throw Error.missingObject }
         fetchedKeys.append(key)
+        if rejectsEmptyObjects && data.isEmpty {
+            throw APIObjectStorageClient.Error.emptyObject
+        }
         return data
     }
 

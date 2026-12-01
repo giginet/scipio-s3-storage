@@ -111,6 +111,14 @@ public actor S3Storage: FrameworkCacheStorage {
 }
 
 extension S3Storage: MacroPluginsCacheStorage {
+    private enum ArtifactError: LocalizedError {
+        case emptyArchive
+
+        var errorDescription: String? {
+            "The macro artifact archive is empty."
+        }
+    }
+
     public func existsArtifact(for cacheKey: some CacheKey, kind: ArtifactKind) async throws -> Bool {
         let key = try constructObjectStorageKey(from: cacheKey)
         guard !invalidArtifactKeys.contains(key) else { return false }
@@ -119,8 +127,9 @@ extension S3Storage: MacroPluginsCacheStorage {
 
     public func fetchArtifact(for cacheKey: some CacheKey, kind: ArtifactKind, to destination: URL) async throws {
         let key = try constructObjectStorageKey(from: cacheKey)
-        let archive = try await storageClient.fetchObject(at: key)
         do {
+            let archive = try await storageClient.fetchObject(at: key)
+            guard !archive.isEmpty else { throw ArtifactError.emptyArchive }
             try compressor.extract(archive, to: destination)
         } catch {
             invalidArtifactKeys.insert(key)
