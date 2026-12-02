@@ -2,6 +2,27 @@
 
 [Scipio](https://github.com/giginet/Scipio) cache storage backend for AWS S3.
 
+## Swift macro artifacts
+
+`S3Storage` can cache compiler plugin directories through Scipio's `MacroPluginsCacheStorage` interface. Both macro artifacts and XCFrameworks use `<prefix>/<target>/<checksum>.aar`. The macro cache key includes its artifact kind, so macro and framework checksums remain distinct even for the same target name. Existing XCFramework keys are unchanged. The archive contains the executable and its support files, including executable permissions.
+
+Invalid artifacts are marked as unavailable by the storage instance without deleting the remote object. An instance that also acts as a producer can upload a rebuilt artifact and clear its marker. Public URL consumers remain read-only, and invalidation markers are not shared between instances.
+
+Swift macro artifact caching requires [Scipio 0.35.0](https://github.com/giginet/Scipio/releases/tag/0.35.0) or later.
+
+### Separate consumer and producer instances
+
+When using separate public consumer and authenticated producer instances, configure the authenticated storage with both `.consumer` and `.producer`. This lets it independently read and validate existing artifacts, then replace invalid objects after rebuilding. A producer-only instance does not validate existing objects and cannot repair an object rejected by another instance.
+
+For `publicStorage` and `authenticatedStorage` configured for the same bucket and prefix, use:
+
+```swift
+let cachePolicies: [Runner.Options.FrameworkCachePolicy] = [
+    .init(storage: publicStorage, actors: [.consumer]),
+    .init(storage: authenticatedStorage, actors: [.consumer, .producer]),
+]
+```
+
 ## Usage
 
 `scipio` CLI doesn't provide a way to set custom cache storage backend.

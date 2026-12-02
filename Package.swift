@@ -19,7 +19,7 @@ let package = Package(
         .package(url: "https://github.com/soto-project/soto-core.git",
                  from: "7.3.2"),
         .package(url: "https://github.com/giginet/Scipio.git",
-                 from: "0.32.0"),
+                 from: "0.35.0"),
     ],
     targets: [
         .target(
@@ -34,7 +34,10 @@ let package = Package(
         ),
         .testTarget(
             name: "ScipioS3StorageTests",
-            dependencies: ["ScipioS3Storage"]),
+            dependencies: [
+                "ScipioS3Storage",
+                .product(name: "ScipioKit", package: "Scipio"),
+            ]),
     ],
     swiftLanguageModes: [.v6]
 )
